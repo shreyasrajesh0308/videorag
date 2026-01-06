@@ -486,10 +486,20 @@ class LiveVideoRAG:
                 if isinstance(entity, dict) and isinstance(entity.get("id"), str):
                     currently_present.add(entity["id"])
         
+        # Separate currently visible vs historical entities
+        currently_visible_entities = [
+            e for e in entity_roster 
+            if isinstance(e, dict) and e.get("id") in currently_present
+        ]
+        historical_entities = [
+            e for e in entity_roster 
+            if isinstance(e, dict) and e.get("id") not in currently_present
+        ]
+        
         context = {
-            "entity_roster": entity_roster,
+            "currently_visible_entities": currently_visible_entities,
+            "historical_entities": historical_entities,
             "rolling_summary": rolling_summary,
-            "currently_present_entities": sorted(currently_present),
             "recent_windows_count": len(self.recent_windows),
             "timestamp": time.time(),
         }
@@ -498,10 +508,14 @@ class LiveVideoRAG:
             {
                 "role": "system",
                 "content": (
-                    "You answer questions about a live video feed using the provided entity roster and rolling summary. "
-                    "Entities have stable IDs like E1, E2. "
-                    "The 'currently_present_entities' list shows which entities are visible in recent windows. "
-                    "If an entity is NOT in 'currently_present_entities', it is no longer visible. "
+                    "You answer questions about a live video feed using the provided entity information. "
+                    "Entities have stable IDs like E1, E2.\n\n"
+                    "IMPORTANT: The 'currently_visible_entities' list contains entities that are visible RIGHT NOW "
+                    "in recent video windows. The 'historical_entities' list contains entities that were visible "
+                    "earlier but are NO LONGER VISIBLE.\n\n"
+                    "When answering questions about current state (e.g., 'is there still a spoon?', 'what is visible now?'), "
+                    "ONLY use entities from 'currently_visible_entities'. For questions about past events, you may "
+                    "reference 'historical_entities'.\n\n"
                     "Answer based only on the provided context. If information isn't available, say so."
                 ),
             },
