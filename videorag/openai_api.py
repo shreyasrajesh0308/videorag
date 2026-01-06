@@ -63,7 +63,7 @@ def request_chat(
     if json_object:
         payload["response_format"] = {"type": "json_object"}
         
-    if response_schema:
+    if response_schema and not json_object:
         response_schema = enforce_no_extra_props(response_schema)
         response_format = {
             "type": "json_schema",

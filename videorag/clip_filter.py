@@ -71,7 +71,7 @@ def iter_windows_with_clip(
 ) -> Iterable[tuple[float, float, list[Frame]]]:
     for w_start, w_end, window_frames in iter_windows(frames, window_seconds, stride_seconds):
         # Filter frames using CLIP before sending to vision model
-        key_frames = select_key_frames_clip(
+        key_frames = select_key_frames_clip_batch(
             window_frames,
             max_frames=max_frames_per_window,
         )
