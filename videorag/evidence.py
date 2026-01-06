@@ -229,6 +229,74 @@ def safe_float(v: Any, default: float) -> float:
     except Exception:
         return default
 
+# Add schema definition
+# hybrid non-strict schema but requires most important fields
+WINDOW_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "window": {
+            "type": "object",
+            "properties": {
+                "start_s": {"type": "number"},
+                "end_s": {"type": "number"}
+            },
+            "required": ["start_s", "end_s"]
+        },
+        "keyframes": {
+            "type": "array",
+            "items": {"type": "string"}
+        },
+        "caption": {"type": "string"},
+        "entities_present": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+                },
+                "required": ["id"]
+            }
+        },
+        "new_entities": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "type": {"type": "string", "enum": ["person", "object", "screen", "text", "location", "other"]},
+                    "descriptor": {"type": "string"}
+                },
+                "required": ["id", "type"]
+            }
+        },
+        "relations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "type": {"type": "string"},
+                    "subject": {"type": "string"},
+                    "object": {"type": "string"},
+                    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                    "evidence": {"type": "array", "items": {"type": "string"}},
+                    "notes": {"type": "string"}
+                },
+                "required": ["type", "subject", "object"]
+            }
+        },
+        "on_screen_text": {
+            "type": "array",
+            "items": {"type": "string"}
+        },
+        "uncertainties": {
+            "type": "array",
+            "items": {"type": "string"}
+        },
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+    },
+    "required": ["window", "caption"]
+}
 
 def generate_evidence(
     *,
@@ -252,9 +320,29 @@ def generate_evidence(
     overwrite: bool = False,
     progress_cb: Callable[[str], None] | None = None,
     progress_every: int = 5,
+    use_clip_filtering: bool = True,
+    max_frames_per_window: int = 3,
+    clip_model: str = "ViT-B/32",
 ) -> None:
     frames = load_frames(index_path)
-    windows = list(iter_windows(frames, window_s, stride_s))
+
+    if use_clip_filtering:
+        print("Using CLIP filtering")
+        from .clip_filter import select_key_frames_clip_batch
+        
+        # Get all windows first
+        all_windows = list(iter_windows(frames, window_s, stride_s))
+        
+        # Filter all windows at once (CLIP model loaded once)
+        windows = select_key_frames_clip_batch(
+            all_frames=frames,
+            windows=all_windows,
+            max_frames_per_window=max_frames_per_window,
+        )
+    else:
+        windows = list(iter_windows(frames, window_s, stride_s))
+
+    # windows = list(iter_windows(frames, window_s, stride_s))
 
     evidence_path.parent.mkdir(parents=True, exist_ok=True)
     if overwrite:
@@ -301,7 +389,8 @@ def generate_evidence(
                 temperature=temperature,
                 timeout_s=timeout_s,
                 retries=retries,
-                json_object=True,
+                json_object=False,
+                response_schema=WINDOW_RESPONSE_SCHEMA,
             )
             try:
                 parsed = extract_json(text)
@@ -438,3 +527,51 @@ def generate_evidence(
                 state["rolling_summary"] = sum_text.strip()
             state["chunk_buffer"] = []
             write_json(state_path, state)
+
+# def generate_evidence_parallel(
+#     *,
+#     api_key: str,
+#     index_path: Path,
+#     evidence_path: Path,
+#     state_path: Path,
+#     errors_path: Path,
+#     model: str = "gpt-4o-mini",
+#     window_s: float = 2.0,
+#     stride_s: float = 2.0,
+#     max_tokens: int = 900,
+#     temperature: float = 0.2,
+#     timeout_s: float = 60.0,
+#     retries: int = 3,
+#     summary_interval_s: float = 10.0,
+#     summary_model: str | None = None,
+#     summary_max_tokens: int = 350,
+#     summary_temperature: float = 0.2,
+#     finalize_summary: bool = True,
+#     overwrite: bool = False,
+#     progress_cb: Callable[[str], None] | None = None,
+#     progress_every: int = 5,
+#     batch_size: int = 5,  # Process 5 windows at a time
+# ) -> None:
+#     windows_to_do = windows[existing:]
+    
+#     # Process in batches to maintain state consistency
+#     for batch_start in range(0, len(windows_to_do), batch_size):
+#         batch = windows_to_do[batch_start:batch_start + batch_size]
+        
+#         # Process batch in parallel
+#         with ThreadPoolExecutor(max_workers=batch_size) as executor:
+#             futures = {
+#                 executor.submit(process_window, w_start, w_end, frames, state.copy(), ...): i
+#                 for i, (w_start, w_end, frames) in enumerate(batch)
+#             }
+            
+#             batch_results = {}
+#             for future in as_completed(futures):
+#                 idx = futures[future]
+#                 batch_results[idx] = future.result()
+        
+#         # Update state sequentially after batch completes
+#         for idx in sorted(batch_results.keys()):
+#             result = batch_results[idx]
+#             # Update state, write to file
+#             update_state(state, result)

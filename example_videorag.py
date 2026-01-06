@@ -2,10 +2,11 @@ from videorag import VideoRAG
 
 
 def main() -> None:
-    rag = VideoRAG("IMG_0617.mov", fps=0.5)
+    rag = VideoRAG("IMG_0617.mov", fps=2.0)
+    # fps 2 and window 2 -> 4 frames and clip chooses 1-3 most diverse from those 4
     rag.index()  # resumes by default; pass overwrite=True to rebuild
 
-    query = "What was the person on the phone wearing"
+    query = "What was the person sitting on the floor wearing?"
     ctx = rag.retrieve(query, top_k=5)
     print("Global summary:")
     print(ctx.get("global_summary", ""))
